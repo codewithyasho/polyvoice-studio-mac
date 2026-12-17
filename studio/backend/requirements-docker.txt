@@ -31,7 +31,7 @@ misaki[en]>=0.9.4
 
 # Audio & STT
 librosa>=0.10.0
-soundfile>=0.12.0
+soundfile>=0.14.0
 scipy>=1.11.0
 numpy>=1.24.0,<2.0
 numba>=0.60.0,<0.61.0
