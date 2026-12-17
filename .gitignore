@@ -1,0 +1,38 @@
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node & Frontend Builds
+node_modules/
+studio/frontend/dist/
+studio/desktop/build/
+studio/desktop/dist/
+studio/desktop/*.iconset/
+studio/desktop/*.icns
+*.tsbuildinfo
+
+# Cloned Upstream Repositories (installed by setup.sh)
+repos/
+
+# User Data, Generated Audio, Voice Profiles & API Keys
+studio/data/*
+!studio/data/.gitkeep
+.env
+.env.*
+!.env.example
+
+# macOS App Bundles, Disk Images & Artifacts
+*.app/
+*.dmg
+*.spec
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

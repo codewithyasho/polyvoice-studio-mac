@@ -1,0 +1,6 @@
+# Apple Silicon (M1 / M2 / M3 / M4) Metal GPU acceleration dependencies
+# Installed on Darwin arm64 in setup.sh (mlx-lm & mlx-audio installed --no-deps where transformers>=5 is declared)
+mlx>=0.22.0
+mlx-whisper>=0.4.1
+huggingface_hub>=0.20.0
+soundfile>=0.12.0

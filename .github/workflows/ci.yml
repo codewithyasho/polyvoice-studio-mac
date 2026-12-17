@@ -1,0 +1,64 @@
+name: macOS & Docker CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Frontend Typecheck & Build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: studio/frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: studio/frontend
+        run: npm ci
+      - name: TypeScript typecheck
+        working-directory: studio/frontend
+        run: npx tsc --noEmit
+      - name: Production build
+        working-directory: studio/frontend
+        run: npm run build
+
+  macos-backend-tests:
+    name: macOS Apple Silicon Backend Lint & Security Tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install lightweight CI dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi httpx pydantic python-multipart soundfile numpy torch pytest ruff
+      - name: Shell script syntax check
+        run: bash -n setup.sh build_mac_app.sh start_studio.command start_desktop.command start_voicebox.command
+      - name: Ruff lint check
+        run: ruff check studio/backend studio/desktop --select E9,F63,F7,F82
+      - name: Python bytecode compile check
+        run: python -m compileall -q studio/backend studio/desktop/desktop_app.py
+      - name: Run API security & validation tests
+        env:
+          PYTHONPATH: .
+        run: pytest -v studio/backend/tests/test_security_api.py
+
+  docker-compose-validate:
+    name: Docker & Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate docker-compose.yml
+        run: docker compose config -q
+      - name: Build frontend Docker stage
+        run: docker build --target frontend-builder -t polyvoice-frontend-mac-ci .
