@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
@@ -21,7 +22,6 @@ def find_workspace_root() -> Path:
         candidates.append(Path(env_root))
     if getattr(sys, "frozen", False):
         exe_dir = Path(sys.executable).resolve().parent
-        # Handle both .../PolyVoice Studio.app/Contents/MacOS/PolyVoice Studio and flat binary
         candidates.extend([exe_dir, exe_dir.parent, exe_dir.parent.parent, exe_dir.parent.parent.parent, exe_dir.parent.parent.parent.parent])
     else:
         candidates.append(Path(__file__).resolve().parent.parent.parent)
@@ -54,22 +54,72 @@ def _splash_html() -> str:
 </html>"""
 
 
+class DesktopBridge:
+    """JS-accessible native Finder Save As bridge."""
+
+    def __init__(self, root_dir: Path) -> None:
+        self.root_dir = root_dir
+        self.window: webview.Window | None = None
+
+    def save_audio_as(self, filename: str, suggested_name: str = "") -> dict[str, object]:
+        if not filename or "/" in filename or "\\" in filename or ".." in filename:
+            return {"saved": False, "error": "Invalid filename."}
+        if self.window is None:
+            return {"saved": False, "error": "Window not ready."}
+
+        src_path = (self.root_dir / "studio" / "data" / "outputs" / filename).resolve()
+        outputs_root = (self.root_dir / "studio" / "data" / "outputs").resolve()
+        if not src_path.is_relative_to(outputs_root) or not src_path.is_file():
+            return {"saved": False, "error": "Source audio file not found."}
+
+        default_dir = Path.home() / "Downloads"
+        if not default_dir.is_dir():
+            default_dir = Path.home()
+
+        dialog_type = getattr(getattr(webview, "FileDialog", None), "SAVE", 30)
+        result = self.window.create_file_dialog(
+            dialog_type,
+            directory=str(default_dir),
+            save_filename=suggested_name or filename,
+            file_types=("Audio Files (*.wav;*.mp3;*.flac;*.ogg)", "All files (*.*)"),
+        )
+        if not result:
+            return {"saved": False, "cancelled": True}
+
+        dest = Path(result[0] if isinstance(result, (list, tuple)) else result)
+        if not dest.suffix:
+            dest = dest.with_suffix(src_path.suffix)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_path, dest)
+        return {"saved": True, "path": str(dest)}
+
+    def open_outputs_folder(self) -> dict[str, object]:
+        outputs_dir = self.root_dir / "studio" / "data" / "outputs"
+        outputs_dir.mkdir(parents=True, exist_ok=True)
+        if platform.system() == "Darwin":
+            subprocess.Popen(["open", str(outputs_dir)])
+        return {"opened": True, "path": str(outputs_dir)}
+
+
 def main() -> None:
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     root_dir = find_workspace_root()
     proc_holder: dict[str, subprocess.Popen[bytes] | None] = {"proc": None}
+    bridge = DesktopBridge(root_dir)
 
     already_up = _is_backend_up()
     window = webview.create_window(
         "PolyVoice Studio — macOS Apple Silicon Voice AI",
         STUDIO_URL if already_up else None,
         html=None if already_up else _splash_html(),
+        js_api=bridge,
         width=1380,
         height=880,
         min_size=(1060, 700),
         background_color="#020617",
     )
+    bridge.window = window
 
     def _boot_and_load() -> None:
         if not _is_backend_up():

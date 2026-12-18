@@ -157,4 +157,5 @@ export const api = {
   voiceboxStatus: () => reqJson<{ running: boolean; url: string }>('/api/voicebox/status'),
   voiceboxStart: () => reqJson('/api/voicebox/start', { method: 'POST' }),
   voiceboxStop: () => reqJson('/api/voicebox/stop', { method: 'POST' }),
+  openOutputsFolder: () => reqJson<{ opened: boolean; path: string }>('/api/files/open-outputs', { method: 'POST' }),
 };

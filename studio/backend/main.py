@@ -946,7 +946,7 @@ def remove_history(item_id: str):
 
 
 @app.get("/api/files/{folder}/{filename}")
-def serve_file(folder: str, filename: str):
+def serve_file(folder: str, filename: str, download: bool = False):
     validate_safe_filename(filename)
     folder_map = {"outputs": OUTPUTS_DIR, "voices": VOICES_DIR}
     base = folder_map.get(folder)
@@ -955,7 +955,28 @@ def serve_file(folder: str, filename: str):
     target = (base / filename).resolve()
     if not target.is_relative_to(base.resolve()) or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
+    if download:
+        return FileResponse(target, filename=filename, media_type="application/octet-stream")
     return FileResponse(target)
+
+
+@app.post("/api/files/open-outputs")
+def open_outputs_folder():
+    import platform
+    import subprocess
+
+    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        sys_name = platform.system()
+        if sys_name == "Windows":
+            os.startfile(str(OUTPUTS_DIR))  # type: ignore[attr-defined]
+        elif sys_name == "Darwin":
+            subprocess.Popen(["open", str(OUTPUTS_DIR)])
+        else:
+            subprocess.Popen(["xdg-open", str(OUTPUTS_DIR)])
+        return {"opened": True, "path": str(OUTPUTS_DIR)}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not open folder: {exc}")
 
 
 # --- Voicebox Bridge ---

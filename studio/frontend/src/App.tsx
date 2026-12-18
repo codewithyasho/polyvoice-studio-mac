@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FileAudio,
+  FolderOpen,
   KeyRound,
   Layers,
   Loader2,
@@ -458,6 +459,82 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleSaveAudio = async (item: HistoryItem) => {
+    try {
+      const w = window as unknown as {
+        pywebview?: {
+          api?: {
+            save_audio_as?: (filename: string, suggested?: string) => Promise<{ saved: boolean; path?: string; cancelled?: boolean; error?: string }>;
+            open_outputs_folder?: () => Promise<{ opened: boolean; path?: string }>;
+          };
+        };
+        showSaveFilePicker?: (opts: {
+          suggestedName?: string;
+          types?: { description: string; accept: Record<string, string[]> }[];
+        }) => Promise<{
+          createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }>;
+        }>;
+      };
+
+      if (w.pywebview?.api?.save_audio_as) {
+        const res = await w.pywebview.api.save_audio_as(item.filename, item.filename);
+        if (res.cancelled) return;
+        if (!res.saved) throw new Error(res.error || 'Could not save audio file.');
+        notify('ok', `Saved to ${res.path}`);
+        return;
+      }
+
+      const sep = item.audio_url.includes('?') ? '&' : '?';
+      const resp = await fetch(`${item.audio_url}${sep}download=1`);
+      if (!resp.ok) throw new Error('Failed to fetch audio file for saving.');
+      const blob = await resp.blob();
+
+      if (w.showSaveFilePicker) {
+        try {
+          const ext = item.filename.split('.').pop()?.toLowerCase() || 'wav';
+          const handle = await w.showSaveFilePicker({
+            suggestedName: item.filename,
+            types: [{ description: 'Audio File', accept: { 'audio/*': [`.${ext}`] } }],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          notify('ok', `Saved ${item.filename}`);
+          return;
+        } catch (err) {
+          if ((err as Error).name === 'AbortError') return;
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('ok', `Downloaded ${item.filename}`);
+    } catch (err) {
+      notify('err', (err as Error).message);
+    }
+  };
+
+  const handleOpenOutputsFolder = async () => {
+    try {
+      const w = window as unknown as {
+        pywebview?: { api?: { open_outputs_folder?: () => Promise<{ opened: boolean; path?: string }> } };
+      };
+      if (w.pywebview?.api?.open_outputs_folder) {
+        await w.pywebview.api.open_outputs_folder();
+      } else {
+        await api.openOutputsFolder();
+      }
+    } catch (err) {
+      notify('err', (err as Error).message);
+    }
+  };
+
   return (
     <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
       {/* Left Sidebar */}
@@ -535,13 +612,21 @@ export default function App() {
                   <Play className="h-3 w-3" /> {activeAudio.engine}
                 </span>
                 <audio key={activeAudio.audio_url} controls src={activeAudio.audio_url} className="h-9 max-w-md flex-1" />
-                <a
-                  href={activeAudio.audio_url}
-                  download={activeAudio.filename}
+                <button
+                  type="button"
+                  onClick={() => handleSaveAudio(activeAudio)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 shadow-sm"
+                >
+                  <Download className="h-3.5 w-3.5" /> Save As...
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenOutputsFolder}
+                  title="Open Outputs Folder"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 border border-slate-700"
                 >
-                  <Download className="h-3.5 w-3.5" /> Save
-                </a>
+                  <FolderOpen className="h-3.5 w-3.5" /> Folder
+                </button>
               </>
             ) : (
               <span className="text-xs text-slate-400">
@@ -1743,14 +1828,24 @@ export default function App() {
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Recent Outputs ({history.length})
               </h3>
-              <button
-                type="button"
-                onClick={refreshAll}
-                className="text-slate-400 hover:text-white"
-                title="Refresh"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleOpenOutputsFolder}
+                  className="text-slate-400 hover:text-white"
+                  title="Open Outputs Folder"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={refreshAll}
+                  className="text-slate-400 hover:text-white"
+                  title="Refresh"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {history.length === 0 ? (
@@ -1779,9 +1874,14 @@ export default function App() {
                         <Play className="h-3 w-3" /> Play
                       </button>
                       <div className="flex items-center gap-2">
-                        <a href={item.audio_url} download={item.filename} className="text-slate-400 hover:text-white">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveAudio(item)}
+                          title="Save As..."
+                          className="text-slate-400 hover:text-white"
+                        >
                           <Download className="h-3.5 w-3.5" />
-                        </a>
+                        </button>
                         <button
                           type="button"
                           onClick={async () => {
