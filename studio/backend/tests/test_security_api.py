@@ -74,3 +74,14 @@ def test_key_masking_never_exposes_secret():
     masked = mask_key("gsk_1234567890abcdef")
     assert masked == "gsk_...cdef"
     assert "1234567890" not in masked
+
+
+def test_long_marathi_text_chunker():
+    from studio.backend.engines.text_chunker import split_text_for_tts
+
+    para = "नमस्कार व्यापारी मंडळी! पहाटे चार वाजताचा मंडीचा लिलाव असो, एकाच वेळी समोर उभे असलेले वीस ग्राहक असोत. " * 15
+    long_text = f"{para}\n\n{para}"
+    chunks = split_text_for_tts(long_text, max_chars=210)
+    assert len(chunks) > 5
+    assert all(0 < len(c) <= 210 for c, _ in chunks)
+    assert chunks[-1][1] == 0

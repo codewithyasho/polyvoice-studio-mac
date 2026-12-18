@@ -12,6 +12,7 @@ import numpy as np
 import soundfile as sf
 
 from .device import get_torch_device, mlx_available
+from .text_chunker import split_text_for_tts
 
 logger = logging.getLogger(__name__)
 
@@ -128,11 +129,27 @@ class LocalTTSManager:
                 self._mms_cache[repo_id] = (tok, mdl, device)
             tok, mdl, dev = self._mms_cache[repo_id]
 
-        inputs = tok(text, return_tensors="pt").to(dev)
-        with torch.inference_mode():
-            out = mdl(**inputs).waveform
-        audio = out.squeeze().cpu().numpy().astype(np.float32)
+        chunks = split_text_for_tts(text, max_chars=240)
+        if not chunks:
+            raise ValueError("Input text is empty.")
+
         sr = int(mdl.config.sampling_rate)
+        audio_segments: list[np.ndarray] = []
+        with torch.inference_mode():
+            for chunk_text, pause_ms in chunks:
+                inputs = tok(chunk_text, return_tensors="pt").to(dev)
+                if inputs["input_ids"].shape[1] == 0:
+                    continue
+                out = mdl(**inputs).waveform
+                seg = out.squeeze().cpu().numpy().astype(np.float32).reshape(-1)
+                if len(seg) > 0:
+                    audio_segments.append(seg)
+                    if pause_ms > 0:
+                        audio_segments.append(np.zeros(int(sr * pause_ms / 1000), dtype=np.float32))
+
+        if not audio_segments:
+            raise RuntimeError("MMS-TTS produced empty audio.")
+        audio = np.concatenate(audio_segments)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         sf.write(str(output_path), audio, sr)
         return {"path": str(output_path), "sample_rate": sr, "duration": float(len(audio) / sr)}
